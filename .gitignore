@@ -1,0 +1,6 @@
+# لا ترفع ملفات البيانات إلى GitHub: فيها أسماء وأرقام هواتف
+*.xlsx
+*.docx
+*.pdf
+*.zip
+!assets/template.docx

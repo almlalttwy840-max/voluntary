@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>استمارة المبادرات التطوعية - تربية النجف الأشرف</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <img src="assets/logo.png" alt="" width="66">
+  <div><strong>شعبة العمل التطوعي</strong><span>المديرية العامة لتربية النجف الأشرف</span></div>
+</div></header>
+
+<main class="wrap narrow">
+  <nav class="tabs" aria-label="أقسام الصفحة">
+    <button type="button" data-tab="new" aria-pressed="true">استمارة جديدة</button>
+    <button type="button" data-tab="track" aria-pressed="false">متابعة طلب</button>
+  </nav>
+
+  <section id="tab-track" hidden>
+    <h1>متابعة طلب</h1>
+    <form id="trackForm" class="card" novalidate>
+      <div class="f"><label for="tId">رقم المتابعة</label><input id="tId" dir="ltr" autocomplete="off" autocapitalize="characters" maxlength="12"></div>
+      <div class="f"><label for="tPhone">رقم الهاتف المسجل بالاستمارة</label><input id="tPhone" dir="ltr" inputmode="tel" maxlength="16"></div>
+      <button class="btn primary">عرض الحالة</button>
+      <div id="trackOut" role="status"></div>
+    </form>
+  </section>
+
+  <section id="tab-new">
+    <h1 id="formTitle">توثيق مبادرة تطوعية</h1>
+    <p class="lead" id="formLead">يرجى ملء الاستمارة بدقة. كل الحقول مطلوبة عدا المكتوب بجانبه (اختياري)، مع صورتين للنشاط.</p>
+    <form id="form" novalidate></form>
+  </section>
+
+  <section id="done" class="card done" hidden>
+    <h1>وصلت الاستمارة</h1>
+    <p>طلبك الآن قيد المراجعة. احتفظ برقم المتابعة:</p>
+    <output id="doneId" dir="ltr"></output>
+    <p><button type="button" class="btn" id="copyId">نسخ الرقم</button></p>
+    <p class="hint">إذا احتاجت الاستمارة تصحيحا، ادخل على "متابعة طلب" بهذا الرقم ورقم الهاتف.</p>
+    <button type="button" class="btn primary" id="again">استمارة جديدة</button>
+  </section>
+</main>
+<script src="assets/config.js"></script>
+<script src="assets/schema.js"></script>
+<script src="assets/api.js"></script>
+<script src="assets/fields.js"></script>
+<script src="assets/form.js"></script>
+</body>
+</html>
