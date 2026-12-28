@@ -76,11 +76,19 @@ const FieldKit = {
   defaults(cfg) {
     return Object.fromEntries(Object.entries(cfg).filter(([, c]) => c.def).map(([k, c]) => [k, k === 'categories' ? [c.def] : c.def]));
   },
-  /** يخفي الحقول حسب إعداد الأدمن. تبقى في الصفحة حتى لا تضيع قيمتها عند التعديل. */
+  /** يبدل خيارات قائمة منسدلة ويحافظ على القيمة المختارة. */
+  setOptions(select, list) {
+    const v = select.value, all = v && !list.includes(v) ? [...list, v] : list;
+    select.innerHTML = '<option value=""></option>' + all.map((x) => `<option>${esc(x)}</option>`).join('');
+    select.value = v;
+  },
+  /** يخفي الحقول ويحدث القوائم حسب إعداد الأدمن. تبقى في الصفحة حتى لا تضيع قيمتها عند التعديل. */
   applyConfig(form, cfg) {
     for (const [k, c] of Object.entries(cfg)) {
       const el = form.querySelector(`[data-f="${k}"]`);
-      if (el) el.hidden = c.hide;
+      if (!el) continue;
+      el.hidden = c.hide;
+      if (c.options) this.setOptions(el.querySelector('select'), c.options);
     }
     form.querySelectorAll('.card').forEach((card) => {
       const all = [...card.querySelectorAll('[data-f]')];

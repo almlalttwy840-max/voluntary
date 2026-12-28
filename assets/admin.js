@@ -441,9 +441,9 @@ function renderFields() {
   const lists = { ...ADMIN_LISTS, district: DISTRICTS, hasBudget: ['لا'], field: other(FIELDS), categories: other(CATEGORIES) };
   const school = ['governorate', 'district', 'description', 'hasBudget', 'field', 'participants', 'categories', 'notes'];
   const row = (k) => {
-    const c = config[k], name = esc(LABELS[k]);
+    const c = config[k], name = esc(LABELS[k]), list = c.options || lists[k];
     const control = AUTO_FIELDS[k] ? `<span class="hint">تلقائي ${esc(AUTO_FIELDS[k])}</span>`
-      : lists[k] ? `<select name="${k}" aria-label="القيمة الافتراضية: ${name}">${options([['', 'بدون'], ...[...new Set([...lists[k], c.def])].filter(Boolean).map((x) => [x, x])], c.def)}</select>`
+      : list ? `<select name="${k}" aria-label="القيمة الافتراضية: ${name}">${options([['', 'بدون'], ...[...new Set([...list, c.def])].filter(Boolean).map((x) => [x, x])], c.def)}</select>${c.options ? `<button type="button" class="linkbtn" data-list="${k}" aria-label="تعديل خيارات ${name}">تعديل الخيارات</button>` : ''}`
       : `<input name="${k}" maxlength="150" aria-label="القيمة الافتراضية: ${name}" value="${esc(c.def)}">`;
     return `<tr data-f="${k}"><td>${name}</td><td><label class="show"><input type="checkbox" data-show="${k}" ${c.hide ? '' : 'checked'} aria-label="إظهار ${name}"><span>${c.hide ? 'مخفي' : 'ظاهر'}</span></label></td><td>${control}<p class="err" id="e-${k}"></p></td></tr>`;
   };
@@ -454,6 +454,7 @@ function renderFields() {
     <p><button class="btn primary">حفظ</button></p></form>`;
   const form = $('cfg');
   form.oninput = (e) => FieldKit.clearError(e.target);
+  form.onclick = (e) => { const b = e.target.closest('[data-list]'); if (b) listForm(b.dataset.list, form.elements[b.dataset.list]); };
   form.onchange = (e) => { if (e.target.dataset.show) e.target.nextElementSibling.textContent = e.target.checked ? 'ظاهر' : 'مخفي'; };
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -462,6 +463,24 @@ function renderFields() {
       const next = Object.fromEntries(Object.keys(config).map((k) => [k, { hide: !form.querySelector(`[data-show="${k}"]`).checked, def: form.elements[k]?.value.trim() || '' }]));
       try { config = await api('saveFormConfig', { config: next }); } catch (err) { if (err.fields) FieldKit.errors(form, err.fields); throw err; }
       toast('تم الحفظ.');
+    });
+  };
+}
+
+/** تعديل خيارات قائمة منسدلة. يحفظ وحده ولا يمس التغييرات غير المحفوظة في الجدول. */
+function listForm(k, select) {
+  dlg.innerHTML = `<form><div class="dhead"><h2>خيارات: ${esc(LABELS[k])}</h2></div><div class="dbody"><div class="f"><label for="opts">كل خيار بسطر</label><textarea id="opts" rows="${Math.min(14, config[k].options.length + 3)}">${esc(config[k].options.join('\n'))}</textarea><p class="hint">أضف سطرا أو عدله أو احذفه، والترتيب هنا هو ترتيب القائمة. المبادرات المسجلة تبقى قيمتها كما هي.</p></div></div>
+    <div class="dfoot"><button class="btn primary">حفظ</button><button type="button" class="btn" data-back>إلغاء</button></div></form>`;
+  dlg.showModal();
+  dlg.onclick = (e) => { if (e.target.closest('[data-back]')) dlg.close(); };
+  dlg.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    busy(e.submitter, async () => {
+      config = await api('saveList', { key: k, options: $('opts').value.split('\n') });
+      const chosen = config[k].options.includes(select.value) ? select.value : config[k].def;
+      select.innerHTML = options([['', 'بدون'], ...config[k].options.map((x) => [x, x])], chosen);
+      dlg.close();
+      toast('تم حفظ القائمة.');
     });
   };
 }

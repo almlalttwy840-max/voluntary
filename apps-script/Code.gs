@@ -59,6 +59,17 @@ const CONFIGURABLE = {
   sponsor: true, subEntity: true, managerRole: true, relation: true, idea: true, partners: false, partnership: false,
   documentation: true, media: false, categoryNo: true, spread: true, inKind: false, sector: true, categoryText: true, activityCount: true,
 };
+// القوائم المنسدلة التي يعدلها مدير النظام من لوحة الأدمن. هذه خيارات البداية
+const LISTS = {
+  district: ['النجف', 'الكوفة', 'المناذرة', 'المشخاب', 'الحيدرية', 'العباسية'],
+  managerRole: ['مسؤول المبادرة', 'مسؤول حكومي', 'موظف حكومي', 'متطوع (مواطن)', 'فريق تطوعي', 'منظمة غير حكومية', 'نقابات او اتحادات', 'أخرى'],
+  relation: ['مرتبط كليا', 'مرتبط جزئيا', 'غير مرتبط'],
+  idea: ['داخلي', 'مشترك', 'خارجي'],
+  partnership: ['مشاركة كاملة', 'مشاركة جزئية', 'بدون شراكة'],
+  documentation: ['موثق كليا', 'موثق جزئيا', 'غير موثق'],
+  media: ['تغطية واسعة', 'تغطية جزئية', 'تغطية ضعيفة', 'لا يوجد تغطية'],
+  spread: ['محافظة واحدة', 'محافظتين', 'اكثر من محافظتين'],
+};
 const AUTO_FIELDS = ['sector', 'categoryText', 'activityCount']; // تحسب من حقول أخرى
 const MAY_BE_EMPTY = ['description', 'participants', 'notes', 'inKind']; // تخفى حتى بدون قيمة افتراضية
 
@@ -119,7 +130,7 @@ const ADMIN_ACTIONS = {
   create: create_, addPhoto: addPhoto_, removePhoto: removePhoto_, importRows: importRows_, changePassword: changePassword_,
   formConfig: formConfig_,
 };
-const OWNER_ACTIONS = { users: users_, saveUser: saveUser_, remove: remove_, saveFormConfig: saveFormConfig_ };
+const OWNER_ACTIONS = { users: users_, saveUser: saveUser_, remove: remove_, saveFormConfig: saveFormConfig_, saveList: saveList_ };
 
 function doPost(e) {
   try {
@@ -152,11 +163,13 @@ function fail_(message, code, fields) {
 
 /* ============ إعداد حقول الاستمارة ============ */
 
-/** لكل حقل: hide هل هو مخفي، و def قيمته الافتراضية. */
+/** لكل حقل: hide هل هو مخفي، و def قيمته الافتراضية، و options خيارات القائمة إن كان قائمة قابلة للتعديل. */
 function formConfig_() {
-  const saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('FORM_CONFIG') || '{}');
+  const props = PropertiesService.getScriptProperties().getProperties();
+  const saved = JSON.parse(props.FORM_CONFIG || '{}');
   return Object.keys(CONFIGURABLE).reduce(function (o, k) {
     o[k] = saved[k] || { hide: CONFIGURABLE[k], def: DEFAULTS[k] || '' };
+    if (LISTS[k]) o[k].options = props['LIST_' + k] ? JSON.parse(props['LIST_' + k]) : LISTS[k];
     return o;
   }, {});
 }
@@ -169,7 +182,7 @@ function publicFormConfig_() {
 function saveFormConfig_(p, user) {
   const raw = p.config;
   if (!raw || typeof raw !== 'object') fail_('بيانات غير صالحة.');
-  const out = {}, e = {};
+  const out = {}, e = {}, now = formConfig_();
   Object.keys(CONFIGURABLE).forEach(function (k) {
     const c = raw[k];
     if (!c) fail_('بيانات ناقصة. حدث الصفحة ثم حاول.');
@@ -179,13 +192,29 @@ function saveFormConfig_(p, user) {
   });
   // "أخرى" و"نعم" تحتاجان حقلا إضافيا، فلا تصلحان قيمة افتراضية
   const only = function (k, list) { if (out[k].def && list.indexOf(out[k].def) < 0) e[k] = 'اختر من القائمة.'; };
+  Object.keys(LISTS).forEach(function (k) { only(k, now[k].options); });
   only('hasBudget', ['لا']);
   only('field', FIELDS.filter(function (x) { return x !== 'أخرى'; }));
   only('categories', CATEGORIES.filter(function (x) { return x !== 'أخرى'; }));
   if (Object.keys(e).length) fail_('راجع الحقول المؤشرة.', 'invalid', e);
   PropertiesService.getScriptProperties().setProperty('FORM_CONFIG', JSON.stringify(out));
   log_(user.username, 'تعديل حقول الاستمارة', '', 'المخفية: ' + Object.keys(out).filter(function (k) { return out[k].hide; }).join(', '));
-  return out;
+  return formConfig_();
+}
+
+/** يحفظ خيارات قائمة منسدلة واحدة. المبادرات المسجلة لا تتغير. */
+function saveList_(p, user) {
+  const key = String(p.key || '');
+  if (!Object.prototype.hasOwnProperty.call(LISTS, key)) fail_('هذه القائمة غير قابلة للتعديل.');
+  const list = (Array.isArray(p.options) ? p.options : []).map(function (x) { return text_(x, 80).replace(/\s+/g, ' '); })
+    .filter(function (x, i, all) { return x && all.indexOf(x) === i; });
+  if (!list.length) fail_('اكتب خيارا واحدا على الأقل.');
+  if (list.length > 40) fail_('40 خيارا كحد أعلى.');
+  const def = formConfig_()[key].def;
+  if (def && list.indexOf(def) < 0) fail_('"' + def + '" هي القيمة الافتراضية لهذا الحقل. غيرها واحفظ قبل حذفها من القائمة.');
+  PropertiesService.getScriptProperties().setProperty('LIST_' + key, JSON.stringify(list));
+  log_(user.username, 'تعديل قائمة', '', key + ': ' + list.join('، '));
+  return formConfig_();
 }
 
 function defaults_(cfg) {
@@ -206,6 +235,10 @@ function applicantData_(raw, before) {
   });
   const data = cleanFields_(Object.assign({}, raw, fixed), APPLICANT_FIELDS);
   validateComplete_(data, hidden);
+  Object.keys(cfg).forEach(function (k) {
+    if (!cfg[k].options || cfg[k].hide || (before && before[k] === data[k])) return;
+    if (cfg[k].options.indexOf(data[k]) < 0) { const e = {}; e[k] = 'اختر من القائمة.'; fail_('راجع الحقول المؤشرة.', 'invalid', e); }
+  });
   return data;
 }
 
