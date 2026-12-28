@@ -46,12 +46,21 @@ const FIELD_TO_SECTOR = {
   'سكن': 'الإعمار والإسكان', 'تشغيل': 'العمل والخدمات الاجتماعية', 'إغاثة ومساعدة': 'العمل والخدمات الاجتماعية',
   'رياضية': 'الشباب والرياضة', 'أمن مجتمعي': 'الأمن والدفاع', 'أخرى': 'أخرى',
 };
-// القيم الثابتة في جدول الوزارة، وكلها قابلة للتعديل من لوحة الأدمن لكل مبادرة
+// القيم الثابتة في جدول الوزارة. هذه قيم البداية، وتتغير من تبويب "حقول الاستمارة" في لوحة الأدمن
 const DEFAULTS = {
   governorate: 'النجف الأشرف', sponsor: 'وزارة التربية', subEntity: 'المديرية العامة لتربية النجف الأشرف',
   managerRole: 'موظف حكومي', relation: 'مرتبط كليا', idea: 'داخلي', partners: 'إدارة المدرسة',
   partnership: 'بدون شراكة', documentation: 'موثق كليا', media: 'تغطية جزئية', categoryNo: '1', spread: 'محافظة واحدة',
 };
+
+// الحقول التي يمكن إخفاؤها من لوحة الأدمن، والقيمة: هل هي مخفية في البداية؟
+const CONFIGURABLE = {
+  governorate: true, district: false, description: false, hasBudget: false, field: false, participants: false, categories: false, notes: false,
+  sponsor: true, subEntity: true, managerRole: true, relation: true, idea: true, partners: false, partnership: false,
+  documentation: true, media: false, categoryNo: true, spread: true, inKind: false, sector: true, categoryText: true, activityCount: true,
+};
+const AUTO_FIELDS = ['sector', 'categoryText', 'activityCount']; // تحسب من حقول أخرى
+const MAY_BE_EMPTY = ['description', 'participants', 'notes', 'inKind']; // تخفى حتى بدون قيمة افتراضية
 
 const MAX_PHOTOS = 2;
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
@@ -104,12 +113,13 @@ function doGet() {
   return json_({ ok: true, data: 'النظام يعمل' });
 }
 
-const PUBLIC_ACTIONS = { submit: submit_, track: track_, resubmit: resubmit_, login: login_ };
+const PUBLIC_ACTIONS = { submit: submit_, track: track_, resubmit: resubmit_, login: login_, publicFormConfig: publicFormConfig_ };
 const ADMIN_ACTIONS = {
   me: function (p, u) { return publicUser_(u); }, logout: logout_, list: list_, photos: photos_, review: review_, save: save_,
   create: create_, addPhoto: addPhoto_, removePhoto: removePhoto_, importRows: importRows_, changePassword: changePassword_,
+  formConfig: formConfig_,
 };
-const OWNER_ACTIONS = { users: users_, saveUser: saveUser_, remove: remove_ };
+const OWNER_ACTIONS = { users: users_, saveUser: saveUser_, remove: remove_, saveFormConfig: saveFormConfig_ };
 
 function doPost(e) {
   try {
@@ -140,12 +150,70 @@ function fail_(message, code, fields) {
   throw e;
 }
 
+/* ============ إعداد حقول الاستمارة ============ */
+
+/** لكل حقل: hide هل هو مخفي، و def قيمته الافتراضية. */
+function formConfig_() {
+  const saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('FORM_CONFIG') || '{}');
+  return Object.keys(CONFIGURABLE).reduce(function (o, k) {
+    o[k] = saved[k] || { hide: CONFIGURABLE[k], def: DEFAULTS[k] || '' };
+    return o;
+  }, {});
+}
+
+function publicFormConfig_() {
+  const all = formConfig_();
+  return APPLICANT_FIELDS.reduce(function (o, k) { if (all[k]) o[k] = all[k]; return o; }, {});
+}
+
+function saveFormConfig_(p, user) {
+  const raw = p.config;
+  if (!raw || typeof raw !== 'object') fail_('بيانات غير صالحة.');
+  const out = {}, e = {};
+  Object.keys(CONFIGURABLE).forEach(function (k) {
+    const c = raw[k];
+    if (!c) fail_('بيانات ناقصة. حدث الصفحة ثم حاول.');
+    const auto = AUTO_FIELDS.indexOf(k) >= 0;
+    out[k] = { hide: c.hide === true, def: auto ? '' : text_(c.def, 150).replace(/\n/g, ' ') };
+    if (out[k].hide && !out[k].def && !auto && MAY_BE_EMPTY.indexOf(k) < 0) e[k] = 'اكتب القيمة الافتراضية حتى يمكن إخفاء الحقل.';
+  });
+  // "أخرى" و"نعم" تحتاجان حقلا إضافيا، فلا تصلحان قيمة افتراضية
+  const only = function (k, list) { if (out[k].def && list.indexOf(out[k].def) < 0) e[k] = 'اختر من القائمة.'; };
+  only('hasBudget', ['لا']);
+  only('field', FIELDS.filter(function (x) { return x !== 'أخرى'; }));
+  only('categories', CATEGORIES.filter(function (x) { return x !== 'أخرى'; }));
+  if (Object.keys(e).length) fail_('راجع الحقول المؤشرة.', 'invalid', e);
+  PropertiesService.getScriptProperties().setProperty('FORM_CONFIG', JSON.stringify(out));
+  log_(user.username, 'تعديل حقول الاستمارة', '', 'المخفية: ' + Object.keys(out).filter(function (k) { return out[k].hide; }).join(', '));
+  return out;
+}
+
+function defaults_(cfg) {
+  return Object.keys(cfg).reduce(function (o, k) {
+    if (cfg[k].def) o[k] = TYPE[k] === 'l' ? [cfg[k].def] : cfg[k].def;
+    return o;
+  }, {});
+}
+
+/** بيانات المتقدم. الحقل المخفي لا يؤخذ من المتصفح: تبقى قيمته السابقة، أو توضع الافتراضية. */
+function applicantData_(raw, before) {
+  if (!raw || typeof raw !== 'object') fail_('بيانات غير صالحة.');
+  const cfg = publicFormConfig_(), def = defaults_(cfg), fixed = {};
+  const hidden = Object.keys(cfg).filter(function (k) { return cfg[k].hide; });
+  hidden.forEach(function (k) {
+    const old = before && before[k];
+    fixed[k] = old && old.length ? old : def[k] || '';
+  });
+  const data = cleanFields_(Object.assign({}, raw, fixed), APPLICANT_FIELDS);
+  validateComplete_(data, hidden);
+  return data;
+}
+
 /* ============ المتقدمون ============ */
 
 function submit_(p) {
   if (p.website) fail_('تعذر قبول الطلب.'); // حقل مخفي لا يملؤه إلا البرامج الآلية
-  const data = cleanFields_(p.data, APPLICANT_FIELDS);
-  validateComplete_(data);
+  const data = applicantData_(p.data);
   const blobs = readPhotos_(p.photos);
   if (blobs.length !== MAX_PHOTOS) fail_('يجب إرفاق صورتين.', 'invalid', { photos: 'أرفق صورتين.' });
   const clientKey = text_(p.clientKey, 60);
@@ -170,10 +238,9 @@ function track_(p) {
 }
 
 function resubmit_(p) {
-  const data = cleanFields_(p.data, APPLICANT_FIELDS);
-  validateComplete_(data);
   const before = findForApplicant_(p);
   if (before.status !== 'returned') fail_('هذا الطلب غير مفتوح للتعديل.');
+  const data = applicantData_(p.data, before);
   const blobs = readPhotos_(p.photos);
   if (blobs.length ? blobs.length !== MAX_PHOTOS : before.photos.length !== MAX_PHOTOS) fail_('يجب إرفاق صورتين.', 'invalid', { photos: 'أرفق صورتين.' });
   const period = periodOf_(data.startDate);
@@ -307,11 +374,14 @@ function importRows_(p, user) {
 }
 
 function importSave_(clean, ids, photos, user) {
+  // ملفات الإكسل القديمة تأخذ ثوابت جدول الوزارة فقط، لا القيم الافتراضية لباقي الحقول
+  const current = defaults_(formConfig_()), fixed = {};
+  Object.keys(DEFAULTS).forEach(function (k) { if (current[k]) fixed[k] = current[k]; });
   return withLock_(function () {
     const all = readAll_();
     const now = new Date().toISOString();
     const recs = clean.map(function (d, i) {
-      const r = Object.assign(blank_(), DEFAULTS, d, {
+      const r = Object.assign(blank_(), fixed, d, {
         id: ids[i], photos: photos[i], status: 'approved', source: 'import', createdAt: now, updatedAt: now, rev: 1, reviewedBy: user.name,
       });
       r.num = nextNum_(all, r.year, r.quarter, r.id);
@@ -461,7 +531,7 @@ function validateFormats_(d) {
   if (Object.keys(e).length) fail_('راجع الحقول المؤشرة.', 'invalid', e);
 }
 
-function validateComplete_(d) {
+function validateComplete_(d, hidden) {
   validateFormats_(d);
   const e = {}, req = 'هذا الحقل مطلوب.';
   ['orgName', 'governorate', 'district', 'managerName', 'phone', 'title', 'description', 'hasBudget', 'startDate', 'endDate',
@@ -480,6 +550,7 @@ function validateComplete_(d) {
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   if (d.endDate && d.endDate > tomorrow) e.endDate = 'لا يمكن توثيق مبادرة قبل انتهائها.';
   if (d.startDate && d.startDate < '2020-01-01') e.startDate = 'تاريخ غير صحيح.';
+  hidden.forEach(function (k) { delete e[k]; });
   if (Object.keys(e).length) fail_('راجع الحقول المؤشرة.', 'invalid', e);
 }
 
@@ -527,7 +598,7 @@ function blank_() {
 /** يضيف مبادرة جديدة. الصور ترفع أولا، وإذا فشل الحفظ تحذف. */
 function insert_(data, blobs, extra, actor) {
   const now = new Date().toISOString();
-  const auto = Object.assign({}, DEFAULTS, derived_(data), data.startDate ? periodOf_(data.startDate) : {});
+  const auto = Object.assign({}, defaults_(formConfig_()), derived_(data), data.startDate ? periodOf_(data.startDate) : {});
   const rec = Object.assign(blank_(), auto, { createdAt: now, updatedAt: now, rev: 1 });
   // قيم الأدمن المكتوبة تتقدم على القيم التلقائية، والفارغة لا تمسحها
   Object.keys(data).forEach(function (k) {

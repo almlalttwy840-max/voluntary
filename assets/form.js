@@ -4,6 +4,8 @@ const form = $('form');
 let photos = [null, null];
 let editing = null; // {id, phone, photoCount} عند تصحيح طلب مرجع
 let clientKey = newId();
+let config = BASE_CONFIG;
+try { config = JSON.parse(localStorage.getItem('formConfig')) || config; } catch (e) { /* نسخة محفوظة تالفة */ }
 
 form.innerHTML = FieldKit.main(false) + `
   <section class="card"><h2>صور النشاط</h2>
@@ -15,14 +17,35 @@ form.innerHTML = FieldKit.main(false) + `
   <p class="formmsg" id="formMsg" role="alert"></p>
   <button class="btn primary big" id="send">إرسال الاستمارة</button>`;
 resetForm();
+loadConfig();
+
+/** أول زيارة تنتظر إعداد الحقول قليلا، وبعدها تستخدم النسخة المحفوظة وتحدثها. */
+async function loadConfig() {
+  const first = config === BASE_CONFIG;
+  const show = () => { form.hidden = false; $('formLoading').hidden = true; };
+  if (first) { form.hidden = true; $('formLoading').hidden = false; }
+  const timer = setTimeout(show, 8000);
+  try {
+    config = await api('publicFormConfig');
+    try { localStorage.setItem('formConfig', JSON.stringify(config)); } catch (e) { /* التخزين مغلق */ }
+    FieldKit.applyConfig(form, config);
+    if (!editing) {
+      const now = FieldKit.get(form);
+      FieldKit.set(form, Object.fromEntries(Object.entries(FieldKit.defaults(config)).filter(([k]) => config[k].hide || !now[k]?.length)));
+    }
+  } catch (e) { /* تبقى الحقول كما هي، والخادم يطبق الإعداد عند الإرسال */ }
+  clearTimeout(timer);
+  show();
+}
 
 function resetForm() {
   form.reset();
   photos = [null, null];
   editing = null;
   clientKey = newId();
-  FieldKit.set(form, { governorate: 'النجف الأشرف' });
+  FieldKit.set(form, FieldKit.defaults(config));
   FieldKit.errors(form);
+  FieldKit.applyConfig(form, config);
   drawPhotos();
   $('formTitle').textContent = 'توثيق مبادرة تطوعية';
   $('photoHint').textContent = 'صورتان توثقان العمل.';
@@ -50,7 +73,7 @@ document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click
   showTab(b.dataset.tab);
 }));
 
-form.addEventListener('input', (e) => FieldKit.clearError(e.target));
+form.addEventListener('input', (e) => FieldKit.typed(e.target));
 form.addEventListener('change', async (e) => {
   FieldKit.toggle(form);
   if (e.target.type !== 'file') return;
@@ -70,6 +93,7 @@ form.addEventListener('submit', async (e) => {
   const chosen = photos.filter(Boolean);
   const keepOld = editing && editing.photoCount === 2 && !chosen.length;
   const errs = FieldKit.validate(data, keepOld ? 2 : chosen.length);
+  for (const k in config) if (config[k].hide) delete errs[k];
   FieldKit.errors(form, errs);
   if (Object.keys(errs).length) { $('formMsg').textContent = `بقي ${Object.keys(errs).length} من الحقول يحتاج إكمالا أو تصحيحا.`; return; }
   const btn = $('send');

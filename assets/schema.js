@@ -37,6 +37,9 @@ const LABELS = {
   spread: 'الانتشار الجغرافي', inKind: 'مواد عينية / لوجستية',
 };
 const NUMERIC = ['amount', 'hours', 'men', 'women', 'beneficiaries', 'activityCount', 'year', 'quarter'];
+// إعداد الحقول قبل وصوله من الخادم: كل الحقول ظاهرة
+const BASE_CONFIG = { governorate: { hide: false, def: 'النجف الأشرف' } };
+const AUTO_FIELDS = { sector: 'من مجال المبادرة', categoryText: 'من فئات المستفيدين', activityCount: 'من الأنشطة المكتوبة' };
 const QUARTERS = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع'];
 
 const PERIODS = {

@@ -6,6 +6,7 @@ const photoCache = {};
 let user = null, records = [], tab = 'review';
 let filters = { q: '', year: '', quarter: '', status: '', miss: '' };
 let imported = null;
+let config = BASE_CONFIG;
 
 /* ---------- أدوات ---------- */
 let toastTimer;
@@ -90,12 +91,17 @@ async function enter(u) {
   $('login').hidden = true;
   $('main').hidden = $('userBar').hidden = false;
   $('userName').textContent = u.name;
-  document.querySelector('[data-tab=users]').hidden = u.role !== 'owner';
+  document.querySelectorAll('[data-tab=users],[data-tab=fields]').forEach((b) => { b.hidden = u.role !== 'owner'; });
   view.innerHTML = '<p class="empty">جاري تحميل المبادرات...</p>';
   await load();
 }
 async function load() {
-  await busy(null, async () => { records = await api('list'); });
+  await busy(null, async () => {
+    // إذا الخادم نسخة قديمة تبقى كل الحقول ظاهرة
+    const cfg = api('formConfig').catch(() => BASE_CONFIG);
+    records = await api('list');
+    config = await cfg;
+  });
   if (user) render();
 }
 $('tabs').addEventListener('click', (e) => {
@@ -109,7 +115,7 @@ function render() {
     b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
     if (b.dataset.tab === 'review') { const n = records.filter((r) => r.status === 'pending').length; b.textContent = 'المراجعة' + (n ? ` (${n})` : ''); }
   });
-  ({ review: renderReview, list: renderList, reports: renderReports, import: renderImport, link: renderLink, users: renderUsers })[tab]();
+  ({ review: renderReview, list: renderList, reports: renderReports, import: renderImport, link: renderLink, fields: renderFields, users: renderUsers })[tab]();
 }
 
 /* ---------- الجداول ---------- */
@@ -261,15 +267,17 @@ function openEditor(r) {
       ${F.input('sponsor', { max: 100 })}${F.input('subEntity', { max: 100 })}
       ${['managerRole', 'sector', 'relation', 'idea', 'partnership', 'documentation', 'media', 'spread'].map((k) => F.input(k, { options: ADMIN_LISTS[k] })).join('')}
       ${F.input('partners', { max: 100 })}${F.input('categoryNo', { max: 10 })}${F.input('categoryText', { max: 200 })}${F.input('activityCount', { max: 3 })}${F.input('inKind', { max: 200, cls: 'wide' })}
-    </div>${r ? '' : '<p class="hint">الحقول التي تتركها فارغة هنا تملأ بالقيم المعتادة.</p>'}</section>
+    </div>${r ? '' : '<p class="hint">الحقول التي تتركها فارغة هنا تملأ بالقيم الافتراضية.</p>'}</section>
+    ${Object.values(config).some((c) => c.hide) ? '<p><button type="button" class="linkbtn" data-all>إظهار الحقول المخفية</button></p>' : ''}
     ${r ? '' : '<section class="card"><h2>الصور</h2><input type="file" accept="image/*" multiple id="newPhotos"><p class="hint">صورتان كحد أعلى، ويمكن إضافتها لاحقا.</p></section>'}</div>
     <div class="dfoot"><button class="btn primary">حفظ</button><button type="button" class="btn" data-back>إلغاء</button></div></form>`;
   const form = dlg.querySelector('form');
-  F.set(form, r || { governorate: 'النجف الأشرف', year: new Date().getFullYear() });
+  F.set(form, r || { ...F.defaults(config), year: new Date().getFullYear() });
+  F.applyConfig(form, config);
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
   const touched = new Set();
-  form.oninput = (e) => F.clearError(e.target);
+  form.oninput = (e) => F.typed(e.target);
   form.onchange = (e) => {
     touched.add(e.target.name);
     F.toggle(form);
@@ -280,7 +288,11 @@ function openEditor(r) {
     if (e.target.name === 'activities' && !touched.has('activityCount')) up.activityCount = d.activities.length || '';
     F.set(form, up);
   };
-  dlg.onclick = (e) => { if (e.target.closest('[data-back]')) { if (r) openRecord(r.id); else dlg.close(); } };
+  dlg.onclick = (e) => {
+    const all = e.target.closest('[data-all]');
+    if (all) { F.applyConfig(form, Object.fromEntries(Object.keys(config).map((k) => [k, { hide: false }]))); all.remove(); }
+    if (e.target.closest('[data-back]')) { if (r) openRecord(r.id); else dlg.close(); }
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     F.errors(form);
@@ -417,6 +429,41 @@ function renderLink() {
       c.toBlob((b) => Report.save(b, 'رمز استمارة العمل التطوعي.png'));
     };
   });
+}
+
+/* ---------- حقول الاستمارة ---------- */
+function renderFields() {
+  if (config === BASE_CONFIG) {
+    view.innerHTML = '<h1>حقول الاستمارة</h1><p class="note">هذه الصفحة تحتاج النسخة الجديدة من الخادم. انشر ملف Code.gs الجديد ثم حدث الصفحة.</p>';
+    return;
+  }
+  const other = (list) => list.filter((x) => x !== 'أخرى');
+  const lists = { ...ADMIN_LISTS, hasBudget: ['لا'], field: other(FIELDS), categories: other(CATEGORIES) };
+  const school = ['governorate', 'district', 'description', 'hasBudget', 'field', 'participants', 'categories', 'notes'];
+  const row = (k) => {
+    const c = config[k], name = esc(LABELS[k]);
+    const control = AUTO_FIELDS[k] ? `<span class="hint">تلقائي ${esc(AUTO_FIELDS[k])}</span>`
+      : lists[k] ? `<select name="${k}" aria-label="القيمة الافتراضية: ${name}">${options([['', 'بدون'], ...[...new Set([...lists[k], c.def])].filter(Boolean).map((x) => [x, x])], c.def)}</select>`
+      : `<input name="${k}" maxlength="150" aria-label="القيمة الافتراضية: ${name}" value="${esc(c.def)}">`;
+    return `<tr data-f="${k}"><td>${name}</td><td><label class="show"><input type="checkbox" data-show="${k}" ${c.hide ? '' : 'checked'} aria-label="إظهار ${name}"><span>${c.hide ? 'مخفي' : 'ظاهر'}</span></label></td><td>${control}<p class="err" id="e-${k}"></p></td></tr>`;
+  };
+  const block = (title, keys) => `<h2 style="margin-top:22px">${title}</h2><div class="tablewrap"><table class="data fields"><thead><tr><th>الحقل</th><th>الظهور</th><th>القيمة الافتراضية</th></tr></thead><tbody>${keys.map(row).join('')}</tbody></table></div>`;
+  view.innerHTML = `<h1>حقول الاستمارة</h1><p class="lead">الحقل المخفي يأخذ قيمته الافتراضية، والحقل الظاهر تكون مكتوبة فيه مسبقا ويمكن تغييرها. التغيير يخص المبادرات الجديدة فقط.</p>
+    <form id="cfg" novalidate>${block('استمارة المدرسة ولوحة الأدمن', school)}${block('لوحة الأدمن فقط (جدول الإكسل)', Object.keys(config).filter((k) => !school.includes(k)))}
+    <p class="hint">باقي الحقول ظاهرة دائما لأنها تختلف من مبادرة لأخرى: المدرسة، المسؤول، الهاتف، اسم المبادرة، التواريخ، الساعات، الأنشطة، أعداد المتطوعين والمستفيدين، والصور.</p>
+    <p><button class="btn primary">حفظ</button></p></form>`;
+  const form = $('cfg');
+  form.oninput = (e) => FieldKit.clearError(e.target);
+  form.onchange = (e) => { if (e.target.dataset.show) e.target.nextElementSibling.textContent = e.target.checked ? 'ظاهر' : 'مخفي'; };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    FieldKit.errors(form);
+    busy(e.submitter, async () => {
+      const next = Object.fromEntries(Object.keys(config).map((k) => [k, { hide: !form.querySelector(`[data-show="${k}"]`).checked, def: form.elements[k]?.value.trim() || '' }]));
+      try { config = await api('saveFormConfig', { config: next }); } catch (err) { if (err.fields) FieldKit.errors(form, err.fields); throw err; }
+      toast('تم الحفظ.');
+    });
+  };
 }
 
 /* ---------- المستخدمون ---------- */

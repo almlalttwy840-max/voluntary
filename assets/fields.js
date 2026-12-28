@@ -2,7 +2,7 @@
 const FieldKit = {
   input(k, o = {}) {
     const num = NUMERIC.includes(k);
-    const attrs = `id="f-${k}" name="${k}" ${o.max ? `maxlength="${o.max}"` : ''} ${num ? 'inputmode="decimal" dir="ltr" autocomplete="off"' : ''} ${o.attrs || ''}`;
+    const attrs = `id="f-${k}" name="${k}" ${o.max ? `maxlength="${o.max}"` : ''} ${num ? `inputmode="${k === 'amount' ? 'numeric' : 'decimal'}" dir="ltr" autocomplete="off"` : ''} ${o.attrs || ''}`;
     const control = o.area ? `<textarea ${attrs} rows="${o.area}"></textarea>`
       : o.options ? `<select ${attrs}><option value=""></option>${o.options.map((x) => `<option>${esc(x)}</option>`).join('')}</select>`
       : `<input type="${o.type || 'text'}" ${attrs}>`;
@@ -27,10 +27,10 @@ const FieldKit = {
       ${F.input('title', { max: 120, cls: 'wide' })}
       ${F.input('description', { max: 1000, area: 2, cls: 'wide' })}
       ${F.choices('hasBudget', 'radio', ['نعم', 'لا'])}
-      ${F.input('amount', { max: 15, cls: 'wide' })}
+      ${F.input('amount', { max: 12, cls: 'wide', hint: 'أرقام فقط، مثال: 250000' })}
       ${F.input('startDate', { type: 'date' })}
       ${F.input('endDate', { type: 'date' })}
-      ${F.input('hours', { max: 7 })}
+      ${F.input('hours', { max: 7, hint: 'أرقام فقط، مثال: 3' })}
       ${F.choices('field', 'radio', FIELDS, 'اختيار واحد')}
       ${F.input('fieldOther', { max: 60, cls: 'wide' })}
       <fieldset class="f wide" data-f="activities"><legend>أنشطة المبادرة <small>(من نشاط إلى 3 أنشطة)</small></legend>
@@ -73,6 +73,30 @@ const FieldKit = {
     }
     return d;
   },
+  /** القيم الافتراضية بالشكل الذي تفهمه set. */
+  defaults(cfg) {
+    return Object.fromEntries(Object.entries(cfg).filter(([, c]) => c.def).map(([k, c]) => [k, k === 'categories' ? [c.def] : c.def]));
+  },
+  /** يخفي الحقول حسب إعداد الأدمن. تبقى في الصفحة حتى لا تضيع قيمتها عند التعديل. */
+  applyConfig(form, cfg) {
+    for (const [k, c] of Object.entries(cfg)) {
+      const el = form.querySelector(`[data-f="${k}"]`);
+      if (el) el.hidden = c.hide;
+    }
+    form.querySelectorAll('.card').forEach((card) => {
+      const all = [...card.querySelectorAll('[data-f]')];
+      if (all.length) card.hidden = all.every((el) => el.hidden);
+    });
+  },
+  /** عند الكتابة: يمسح الخطأ، ويبقي الأرقام فقط في المبلغ والساعات (والساعات تقبل كسرا مثل 2.5). */
+  typed(target) {
+    this.clearError(target);
+    if (!['amount', 'hours'].includes(target.name)) return;
+    const raw = latinDigits(target.value).trim().replace(/٫/g, '.');
+    const v = target.name === 'amount' ? raw.replace(/\.\d{1,2}$/, '').replace(/\D/g, '')
+      : raw.replace(/[^\d.]/g, '').replace(/^\.+/, '').replace(/(\..*)\./g, '$1');
+    if (v !== target.value) target.value = v;
+  },
   /** إظهار الحقول المرتبطة باختيار آخر. */
   toggle(form) {
     const d = this.get(form);
@@ -85,6 +109,7 @@ const FieldKit = {
     form.querySelectorAll('[data-f]').forEach((el) => {
       const msg = map[el.dataset.f] || '';
       el.classList.toggle('bad', !!msg);
+      if (msg) { el.hidden = false; const card = el.closest('.card'); if (card) card.hidden = false; } // لا يبقى خطأ في حقل مخفي
       const p = el.querySelector('.err');
       if (p) p.textContent = msg;
       el.querySelectorAll('input,select,textarea').forEach((i) => {

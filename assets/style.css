@@ -66,6 +66,8 @@ fieldset input[name=activities]{margin-bottom:8px}
 .status.rejected{background:#fbeceb;border-color:#e0aaa6}
 
 /* لوحة الأدمن */
+.fields{table-layout:fixed;min-width:520px}.fields th:nth-child(2){width:110px}
+.show{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}.show input{width:20px;height:20px;accent-color:var(--brand)}
 .login{max-width:380px;margin:60px auto;display:grid;gap:14px}
 .login h1{margin:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:18px 0}
