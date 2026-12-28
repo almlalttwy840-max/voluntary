@@ -18,10 +18,9 @@ const FieldKit = {
     <section class="card"><h2>البيانات العامة</h2><div class="grid">
       ${F.input('orgName', { max: 120, cls: 'wide' })}
       ${F.input('governorate', { max: 40 })}
-      ${F.input('district', { max: 40, attrs: 'list="districts"' })}
+      ${F.input('district', { options: DISTRICTS })}
       ${F.input('managerName', { max: 80, label: 'اسم مسؤول المبادرة الثلاثي' })}
       ${F.input('phone', { max: 16, attrs: 'inputmode="tel" dir="ltr"', hint: admin ? '' : 'مثال: 07801234567' })}
-      <datalist id="districts">${DISTRICTS.map((d) => `<option value="${d}">`).join('')}</datalist>
     </div></section>
     <section class="card"><h2>بيانات المبادرة</h2><div class="grid">
       ${F.input('title', { max: 120, cls: 'wide' })}

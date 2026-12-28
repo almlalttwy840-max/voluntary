@@ -438,7 +438,7 @@ function renderFields() {
     return;
   }
   const other = (list) => list.filter((x) => x !== 'أخرى');
-  const lists = { ...ADMIN_LISTS, hasBudget: ['لا'], field: other(FIELDS), categories: other(CATEGORIES) };
+  const lists = { ...ADMIN_LISTS, district: DISTRICTS, hasBudget: ['لا'], field: other(FIELDS), categories: other(CATEGORIES) };
   const school = ['governorate', 'district', 'description', 'hasBudget', 'field', 'participants', 'categories', 'notes'];
   const row = (k) => {
     const c = config[k], name = esc(LABELS[k]);
